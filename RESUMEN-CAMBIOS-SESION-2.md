@@ -489,3 +489,7 @@ Todo el SQL de Captura de Datos vive ahora en `supabase/schema.sql` (idempotente
 - `mercadoDeCompra` (andi/modelo.ts) con pruebas; lo leen la lista, la ficha y la cuenta por correo. No usa Axis.
 - La insignia USA de la tarjeta "Pagos en Axis" (verificación) sí usa las señales de Axis (país, lada, GHL, cuenta de Stripe de USA, producto), así que ahí puede salir USA para clientes de USA del Club.
 - SQL pendiente: ninguno.
+
+### Ficha de cliente de ANDI: logo de ANDI al fondo
+- El logo oficial de ANDI (el que usa el selector de programa del repo club_sinergetico, `apps/web/public/programas/andi.svg`) se copió a `public/programas/andi.svg` y se muestra como marca de agua al fondo del panel de detalle (`ClienteAndiPanel.tsx`): abajo a la derecha, recortado, al 12 % de opacidad y detrás de las tarjetas (`isolate` + `-z-10`).
+- SQL pendiente: ninguno.

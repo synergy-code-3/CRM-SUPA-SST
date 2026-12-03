@@ -40,7 +40,17 @@ export function ClienteAndiPanel({ clienteId, onClose }: { clienteId: string; on
   return (
     <div className="fixed inset-0 z-50 flex justify-end">
       <button aria-label="Cerrar panel" onClick={onClose} className="animate-fade-in-fast absolute inset-0 bg-foreground/30 backdrop-blur-[2px]" />
-      <div className="animate-slide-in-right relative flex h-full w-full flex-col bg-surface shadow-2xl sm:w-[520px]">
+      <div className="animate-slide-in-right relative isolate flex h-full w-full flex-col overflow-hidden bg-surface shadow-2xl sm:w-[520px]">
+        {/* Marca de agua: el logo oficial de ANDI al fondo del panel, detrás de las tarjetas. */}
+        {/* eslint-disable-next-line @next/next/no-img-element -- SVG local, next/image no aporta */}
+        <img
+          src="/programas/andi.svg"
+          alt=""
+          aria-hidden
+          width={320}
+          height={320}
+          className="pointer-events-none absolute -bottom-16 -right-16 -z-10 size-80 select-none rounded-[22%] opacity-[0.12]"
+        />
         {error ? (
           <div className="flex flex-1 flex-col items-center justify-center gap-3 px-6 text-center">
             <p className="text-sm text-danger">{error}</p>
