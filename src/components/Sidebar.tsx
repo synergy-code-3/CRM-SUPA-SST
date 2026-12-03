@@ -4,7 +4,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { LayoutDashboard, Users, Library, Trash2, ShieldCheck, History, Menu, X, FileCheck2, Gift, UserRound, SlidersHorizontal, Link2, Check, Megaphone, AlertTriangle, ChevronDown, ChevronsUpDown, UserPlus, UploadCloud, Tag, BarChart3, Flag, Facebook, Instagram, Music2, GraduationCap, Clock, CalendarDays, MapPin, Globe, ImagePlus, ClipboardList, Ban } from "lucide-react";
+import { LayoutDashboard, Users, Library, Trash2, ShieldCheck, History, Menu, X, FileCheck2, Gift, UserRound, SlidersHorizontal, Link2, Check, Megaphone, AlertTriangle, ChevronDown, ChevronsUpDown, UserPlus, UploadCloud, Tag, BarChart3, Flag, Facebook, Instagram, Music2, GraduationCap, Clock, CalendarDays, MapPin, Globe, ImagePlus, ClipboardList, Ban, CreditCard } from "lucide-react";
 import type { Aviso } from "@/lib/types";
 import type { ItemReciente, Plataforma } from "@/lib/community-manager";
 import { useSesion } from "@/lib/session-context";
@@ -89,6 +89,7 @@ export const WORKSPACES: Workspace[] = [
   { id: "community-manager", label: "Community Manager", href: "/community-manager", permiso: "verCommunityManager" },
   { id: "coordinacion", label: "Coordinación Académica", href: "/coordinacion", permiso: "verCoordinacion" },
   { id: "captura-datos", label: "Captura de Datos", href: "/captura-datos", permiso: "verCapturaDatos" },
+  { id: "andi", label: "ANDI", href: "/andi", permiso: "verAndi" },
 ];
 
 function workspaceDesdeRuta(pathname: string): string {
@@ -96,6 +97,7 @@ function workspaceDesdeRuta(pathname: string): string {
   if (pathname.startsWith("/community-manager")) return "community-manager";
   if (pathname.startsWith("/coordinacion")) return "coordinacion";
   if (pathname.startsWith("/captura-datos")) return "captura-datos";
+  if (pathname.startsWith("/andi")) return "andi";
   return "club";
 }
 
@@ -135,6 +137,13 @@ const NAV_COORDINACION: ItemNav[] = [
 const NAV_CAPTURA_DATOS: ItemNav[] = [
   { href: "/captura-datos", label: "Captura de Datos", icon: ClipboardList, permiso: "verCapturaDatos" },
   { href: "/captura-datos/historial", label: "Historial", icon: History, permiso: "verCapturaDatos" },
+];
+
+// ANDI: lista de clientes de la plataforma ANDI (solo lectura).
+const NAV_ANDI: ItemNav[] = [
+  { href: "/andi", label: "Clientes ANDI", icon: Users, permiso: "verAndi" },
+  { href: "/andi/verificar", label: "Verificar pago", icon: CreditCard, permiso: "verAndi" },
+  { href: "/andi/usuarios", label: "Usuarios", icon: ShieldCheck, permiso: "verAndi" },
 ];
 
 export type Conteos = { solicitudes: number; solicitudesCertificacion: number; usuarios: number; avisos: number };
@@ -828,6 +837,7 @@ export function Sidebar() {
     certificaciones: NAV_CERTIFICACIONES,
     coordinacion: NAV_COORDINACION,
     "captura-datos": NAV_CAPTURA_DATOS,
+    andi: NAV_ANDI,
     club: NAV_CLUB,
   };
   const items = (NAV_POR_WORKSPACE[workspaceActual] ?? NAV_CLUB).filter((item) =>

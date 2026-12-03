@@ -425,3 +425,66 @@ Todo el SQL de Captura de Datos vive ahora en `supabase/schema.sql` (idempotente
 - Nuevo evento: ya no se crea y luego se borra. Primero se convierten los archivos y se suben a Drive (nueva ruta `/api/captura-datos/drive/subir`, sin evento) o se lista Drive; al final un solo POST a `/api/captura-datos/eventos` crea el evento con todas sus hojas. Si falla cualquier paso previo, no se crea nada.
 - Subida de PDFs/fotos: las tandas se parten a ≤3.5 MB (Vercel rechaza peticiones de más de 4.5 MB, lo que tumbaba los PDFs de varias páginas). Los errores sin mensaje del servidor ahora muestran el código (p. ej. 413).
 - Lógica de validar/subir tandas extraída a `src/lib/captura-datos/subida-drive.ts`. SQL pendiente: ninguno.
+
+**Sección ANDI (solo lectura)** (2 dic) — sin SQL pendiente en el CRM; requiere un rol de solo lectura en el Supabase de ANDI.
+- Nuevo workspace "ANDI" (`/andi`, selector del logo) con permiso `verAndi` (admin y coordinador). Lista de clientes de ANDI con búsqueda (nombre/correo/teléfono), filtro de Club (activo, vencido, sin Club) y paginación; ficha `/andi/[id]` con Club (estado, plan, fin de acceso, renovación, por dónde se contrató), accesos, y pagos (dónde se cobró, ID del pago, monto, meses, estado, reembolsos, totales por moneda).
+- Lectura directa a Postgres de ANDI (`pg`, `src/lib/andi/db.ts`) con `ANDI_DATABASE_URL`; cada consulta corre en `BEGIN READ ONLY`. Tablas leídas: `users`, `membership_products`, `purchases`, `payments`, `external_payments`, `staff_refunds`, `entitlements`, `programs`, `products`. Rutas: `GET /api/andi/clientes` y `GET /api/andi/clientes/[id]`.
+- Pendiente: crear el rol de solo lectura y poner `ANDI_DATABASE_URL` en `.env.local` y Vercel; probar contra la base real (las consultas SQL se escribieron desde el esquema Prisma y no se han ejecutado). Sin comprobante de pago todavía (ANDI no lo guarda).
+- Verificado: `vitest` (13 pruebas nuevas en `src/lib/andi`), `tsc` y `eslint` limpios. No probado en navegador.
+- Revisión (2 dic): se corrigieron fechas (ANDI guarda `timestamp` en UTC; `types.setTypeParser(1114)` en `db.ts`), totales de reembolsos (filas `REFUND`, reembolso del cobro espejo, compras por reclamar), cobros externos duplicados u ocultos, mismo criterio de compras en lista y detalle, orden estable y accesos de prueba marcados. TLS ahora verifica el certificado (`ANDI_DATABASE_CA`; `ANDI_DB_SSL_INSECURE=1` solo si no hay CA). Búsqueda mínima de 2 caracteres, página máx. 1000, respuestas `no-store`. Sin SQL pendiente. Pendiente de decidir: si `PAST_DUE` con fecha futura cuenta como Club activo, si coordinador ve pagos y si se registra quién consulta.
+- ANDI con el diseño del Club (2 dic): la lista copia la del Club (búsqueda, "Ocultar filtros", filtros en cápsulas, tabla con paginación de 100) y al hacer clic abre un panel lateral como el del Club (`ClienteAndiPanel`: contacto, Club, accesos y pagos). Filtros: Club (activo, vencido, sin Club, pago pendiente/cancelado/pausado), contratado por (admin, checkout, Apple, Google), con/sin compras, plan, alta desde/hasta y vencen antes de; todos parametrizados en `condicionesLista`. `/andi/[id]` ahora redirige a `/andi?cliente=id`. Nueva ruta `GET /api/andi/filtros-opciones`.
+- Refactor tocando el Club: `SelectUnico`, `MultiSelect` y `CampoFecha` salieron de `clientes/page.tsx` a `src/components/FiltrosUi.tsx` (sin cambios de lógica), y `Tarjeta`/`DatoFila` de `ClientePanel.tsx` ahora se exportan. Sin SQL pendiente. Verificado: `vitest` 268/268, `tsc` y `eslint` limpios, filtros probados contra la base real de ANDI. No visto en el navegador: la lista del Club conviene revisarla una vez por el refactor.
+- ANDI: caché y Usuarios (2 dic): la lista de clientes, el detalle de cada cliente y las opciones de filtros se guardan en memoria de la pestaña (`src/lib/andi/cache.ts`, vigencia 5 min): al volver a la sección se pinta al instante y no se consulta a ANDI; pasada la vigencia se pinta y se refresca en segundo plano. Botón "Actualizar" (lista) limpia la caché y consulta de nuevo. Se pierde al refrescar la página completa.
+- Nueva sección ANDI → Usuarios (`/andi/usuarios`): personas con rol distinto de estudiante (admin, instructor) o con permisos especiales (`staff_grants`), con búsqueda, filtro por rol y por permiso, y panel lateral (rol, permisos con quién los otorgó y desde cuándo). Solo lectura, mismo permiso `verAndi`. Rutas `GET /api/andi/usuarios`, `/usuarios/[id]` y `/usuarios/permisos`.
+- SQL pendiente en ANDI (como `crm_lectura`): `GRANT SELECT ON staff_grants TO crm_lectura;` — sin él, Usuarios falla con "permission denied for table staff_grants". Verificado: `vitest` 281/281, `tsc` y `eslint` limpios; la lista de permisos sí se leyó de la base real, las consultas de usuarios no se han podido probar por el permiso faltante.
+
+## ANDI: verificación de pagos contra Axis (directo a la BD)
+- GRANT SELECT ON staff_grants ejecutado; Usuarios verificado con datos reales (46 personas).
+- Lectura directa y de solo lectura a la BD de Axis (`src/lib/axis-db.ts`, `src/lib/axis-pagos.ts`), sin token: Axis valida su API con `AXIS_HISTORIAL_SECRET` (variable de Vercel de Axis, no está en BD ni repo).
+- `GET /api/andi/axis?email=` (permiso `verAndi`). Tarjeta "Pagos en Axis (origen real)" en los paneles de Clientes y Usuarios, y página `/andi/verificar`.
+- Regla de pago (`axis-pagos-modelo.ts`): `status = succeeded` en una plataforma real = confirmado; solo `club-sheet` = registro manual (no cuenta como cobro); refunded/chargeback = devuelto. `charged_amount_cents` casi siempre viene vacío, por eso no se usa como criterio.
+- SQL ejecutado en Axis: rol `crm_lectura_axis` (LOGIN, BYPASSRLS) con SELECT en contacts y purchases.
+- Variables: `AXIS_DATABASE_URL` (y opcional `AXIS_DATABASE_CA`) en `.env.local` y en Vercel.
+
+### Verificar pago: centrado en ANDI + historial completo
+- El veredicto solo cuenta productos de ANDI / Club (`categoriaCompra`: nombre con "Sistema ANDI" o "Club Sinergético"). "APARTADO …" de Club/ANDI = anticipo (no pago completo). Eventos, VIP, MBA, certificaciones = "otro" y no cuentan.
+- Niveles: confirmado, manual (solo hoja del Club), apartado, devuelto, otros, sin_pago.
+- Tarjeta con "Historial completo" desplegable y filtros (Todas / ANDI-Club / Apartado / Otro), con precio, descuento, código y referencia de la plataforma (útil para reembolsos).
+- SQL pendiente: ninguno.
+
+### Acceso según Axis (misma regla que ANDI)
+- ANDI no da acceso por compras: su importador (`tools/kajabi-alumnos/src/extender.ts`) lee de Axis el `fin_acceso` más reciente de `memberships` (estado <> 'revocada'). Axis arma esa tabla sobre todo con las hojas del Club/Skool; `fin_acceso` = inscripción + 12 meses (año de Club).
+- `accesoSegunAxis` aplica esa regla (excluye skool-sheet `mas`/`mba`/`bgi`, programas aparte). La tarjeta "Pagos en Axis" muestra ahora "Acceso vigente/vencido en Axis hasta …" y, en el historial, las membresías con cohorte, tipo, estado y fechas.
+- SQL ejecutado en Axis: `GRANT SELECT ON public.memberships TO crm_lectura_axis;`
+- Comparación con ANDI (997 usuarios): de 519 con Club activo, solo 112 tienen pago de Club confirmado en compras de Axis; 110 "Sin Club" en ANDI tienen año vigente en Axis; la fecha de fin casi nunca coincide (ANDI aplicó cortesías/extensiones).
+
+### Verificar pago: cuenta en ANDI
+- `GET /api/andi/cuenta?email=` (permiso `verAndi`) → `buscarCuentaAndiPorEmail` (lower(email), solo lectura). Tarjeta "Cuenta en ANDI" (`CuentaAndi.tsx`) en `/andi/verificar`: si existe, estado del Club, plan, fin de acceso, cómo se dio el acceso y enlace a la ficha; si no, "No tiene cuenta en ANDI con este correo".
+- SQL pendiente: ninguno.
+
+### Verificar pago: coherencia compra ↔ acceso
+- Tarjeta de Axis: la línea de membresías se llama "Hoja del Club en Axis" y no sale en rojo si ya hay pago confirmado de ANDI (Axis arma `memberships` con hojas, no con compras de Stripe); "Primera compra de ANDI / Club" ignora productos que no son de ANDI.
+- Tarjeta "Cuenta en ANDI": lista los accesos (programa, estado, fechas, origen y motivo guardado) y muestra "Revisar" con avisos (`avisosCoherencia`): pagó sin cuenta, pagó con acceso inactivo, acceso sin pago confirmado, plan comprado vs meses de acceso otorgado.
+- `entitlements.reason` se lee como `motivo` (también se ve en el panel de cliente).
+- SQL pendiente: ninguno.
+
+### Verificar pago: confiabilidad del veredicto (auditoría Axis ↔ ANDI)
+- `esRegistroManual`: las altas de la boletera (`source_session_id` `synergyticket:club…`, 997 filas) ya no cuentan como cobro; se tratan como la hoja del Club (nivel "manual"), también en `avisosCoherencia`.
+- `categoriaCompra` ahora distingue `parcial` (seguimiento, restante, inscripción inicial) y trata "Liquidar … con apartado" como pago final; reconoce "ClubSinergetico", "Singergetico" y membresías Skool del Club. Nuevo nivel `parcial` en `veredictoPago`.
+- `montoDeCompra` indica de qué clase es cada monto (cobrado, precio de lista, precio público, neto Hotmart MXN, precio) y `totalesPorMoneda` suma por moneda sin mezclar y sin registros manuales. La consulta lee `precio_publico_cents`.
+- No se clasificó "SYNERGY GENERAL ACCESS (CLUB)" (ambiguo). "Certificación Legendaria Club Singergetico" ahora cuenta como Club (por el nombre).
+- Pendiente (decide Axis): `GRANT EXECUTE ON FUNCTION compra_dinero` o `SELECT` en `compra_cobro` para el monto cobrado real.
+- SQL pendiente: ninguno.
+
+### Verificar pago: identificador de clientes USA
+- `senalesUsa` (axis-pagos-modelo.ts): señales de USA por país, lada +1, cuenta GHL `usa` (de todos los contactos del correo, que pueden estar sin fusionar), cobro en la cuenta de Stripe `*-us` (`metadata.cuenta_cobro`, ahora leída en la consulta) y "USA" en el nombre del producto.
+- La tarjeta "Pagos en Axis" muestra la insignia USA (con las señales como detalle) y la línea "Mercado USA: …".
+- Caso comprobado: teresa@mudderteresa.com → 5 señales, veredicto confirmado, $799.00 USD.
+- Pendiente de decidir: "Pase Total" (producto propio de ANDI, $97 USD) sigue como "otro producto" porque su nombre no dice Club/ANDI.
+- SQL pendiente: ninguno.
+
+### Lista de clientes de ANDI: columna Mercado (USA / MXN) en lugar de Plan
+- La columna "Plan" de la lista se reemplazó por "Mercado" (también en la tarjeta móvil). El plan sigue en la ficha del cliente.
+- ANDI casi no guarda el mercado (3 de 1,003 usuarios con compra de mercado, 994 sin teléfono), así que se toma de Axis: `mercadosPorCorreo` (2 consultas por página) y `mercadoDeCliente` (USA si hay cualquier señal de USA; MXN por país, lada +52, cuenta GHL de México o cobro real en pesos; "—" si no se sabe). `/api/andi/clientes` lo agrega por correo; si Axis falla, la lista sale sin etiqueta.
+- SQL pendiente: ninguno.
+- La búsqueda de la lista usa solo el correo principal del contacto en Axis (`emails &&` no tiene índice y recorre ~457 mil filas). Un cliente de ANDI cuyo correo en Axis sea secundario sale sin etiqueta. Pendiente opcional (Axis): índice GIN en `contacts.emails`; también aceleraría la verificación por correo individual.

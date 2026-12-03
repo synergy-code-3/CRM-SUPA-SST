@@ -55,6 +55,8 @@ export const PERMISOS = {
   verCoordinacion: ["admin"],
   // "Captura de Datos": solo admins, con todos los permisos y todos los eventos.
   verCapturaDatos: ["admin"],
+  // ANDI (solo lectura): clientes de la plataforma ANDI, sus pagos y accesos.
+  verAndi: ["admin", "coordinador"],
 } as const satisfies Record<string, readonly Rol[]>;
 
 export type Accion = keyof typeof PERMISOS;

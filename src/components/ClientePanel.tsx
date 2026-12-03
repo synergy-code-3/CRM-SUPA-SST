@@ -3237,7 +3237,7 @@ function SolicitarUpgradeModal({
   );
 }
 
-function Tarjeta({ titulo, acciones, children }: { titulo: string; acciones?: React.ReactNode; children: React.ReactNode }) {
+export function Tarjeta({ titulo, acciones, children }: { titulo: string; acciones?: React.ReactNode; children: React.ReactNode }) {
   return (
     <section className="shell rounded-2xl p-2 diffused">
       <div className="core rounded-[calc(1rem-0.25rem)] p-4">
@@ -3325,7 +3325,7 @@ function NotaItem({ evento }: { evento: EventoTimeline }) {
   );
 }
 
-function DatoFila({
+export function DatoFila({
   icon: Icon,
   label,
   valor,
