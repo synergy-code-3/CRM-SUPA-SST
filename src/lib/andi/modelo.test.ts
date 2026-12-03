@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { estadoClub, etiquetaProveedor, formatearMonto, parsearParamsLista, totalesPorMoneda, type PagoAndi } from "./modelo";
+import { estadoClub, etiquetaProveedor, formatearMonto, mercadoDeCompra, parsearParamsLista, totalesPorMoneda, type PagoAndi } from "./modelo";
 
 const AHORA = new Date("2026-12-02T12:00:00Z");
 
@@ -84,5 +84,26 @@ describe("totalesPorMoneda", () => {
   });
   it("ignora pruebas, fallidos y montos vacíos", () => {
     expect(totalesPorMoneda([{ ...base, esPrueba: true }, { ...base, id: "2", estado: "FAILED" }, { ...base, id: "3", montoCentavos: null }])).toEqual([]);
+  });
+});
+
+describe("mercadoDeCompra", () => {
+  it("usa el mercado de la compra", () => {
+    expect(mercadoDeCompra("US", "usd")).toBe("USA");
+    expect(mercadoDeCompra("MX", "mxn")).toBe("MXN");
+  });
+
+  it("si la compra no trae mercado, lo deduce de la moneda", () => {
+    expect(mercadoDeCompra(null, "USD")).toBe("USA");
+    expect(mercadoDeCompra(null, "mxn")).toBe("MXN");
+  });
+
+  it("el mercado manda sobre la moneda", () => {
+    expect(mercadoDeCompra("US", null)).toBe("USA");
+  });
+
+  it("null sin compra o con una moneda que no es de ninguno de los dos mercados", () => {
+    expect(mercadoDeCompra(null, null)).toBeNull();
+    expect(mercadoDeCompra(null, "cop")).toBeNull();
   });
 });

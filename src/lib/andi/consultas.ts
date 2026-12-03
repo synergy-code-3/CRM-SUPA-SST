@@ -1,6 +1,7 @@
 // Consultas de SOLO LECTURA a la base de ANDI. Todas parametrizadas.
 import type { PoolClient } from "pg";
 import { conLecturaAndi } from "./db";
+import { mercadoDeCompra } from "./modelo";
 import type {
   AccesoAndi,
   ClienteAndiFila,
@@ -40,6 +41,8 @@ type FilaCliente = {
   producto: string | null;
   created_at: Date;
   compras: number;
+  compra_market: string | null;
+  compra_moneda: string | null;
 };
 
 function aCliente(f: FilaCliente): ClienteAndiFila {
@@ -53,9 +56,16 @@ function aCliente(f: FilaCliente): ClienteAndiFila {
     producto: f.producto,
     creadoEn: f.created_at.toISOString(),
     compras: f.compras,
-    mercado: null,
+    mercado: mercadoDeCompra(f.compra_market, f.compra_moneda),
   };
 }
+
+// Mercado y moneda de la compra más reciente: lista, ficha y cuenta lo leen igual.
+const SQL_ULTIMA_COMPRA = (columna: string): string => `(SELECT ${columna} FROM purchases pu
+                WHERE pu.user_id = u.id AND pu.status IN (${ESTADOS_COMPRA_SQL})
+                ORDER BY pu.created_at DESC LIMIT 1)`;
+const SQL_MERCADO_COMPRA = `${SQL_ULTIMA_COMPRA("pu.market::text")} AS compra_market,
+              ${SQL_ULTIMA_COMPRA("lower(pu.currency)")} AS compra_moneda`;
 
 const SQL_COMPRAS_USUARIO = `(SELECT count(*)::int FROM purchases pu
                 WHERE pu.user_id = u.id AND pu.status IN (${ESTADOS_COMPRA_SQL}))`;
@@ -91,6 +101,7 @@ export function listarClientesAndi(p: ParamsLista): Promise<ListaClientesAndi> {
       `SELECT u.id, u.display_name, u.email, u.phone, u.membership_status, u.membership_expires_at,
               mp.name AS producto, u.created_at,
               ${SQL_COMPRAS_USUARIO} AS compras,
+              ${SQL_MERCADO_COMPRA},
               count(*) OVER()::int AS total
          FROM users u
          LEFT JOIN membership_products mp ON mp.id = u.membership_product_id
@@ -231,7 +242,8 @@ export function obtenerClienteAndi(id: string): Promise<DetalleClienteAndi | nul
               mp.name AS producto, u.created_at, u.membership_source::text AS membership_source,
               u.membership_renews_at, u.is_test,
               (SELECT count(*)::int FROM purchases pu
-                WHERE pu.user_id = u.id AND pu.status IN (${ESTADOS_COMPRA_SQL})) AS compras
+                WHERE pu.user_id = u.id AND pu.status IN (${ESTADOS_COMPRA_SQL})) AS compras,
+              ${SQL_MERCADO_COMPRA}
          FROM users u LEFT JOIN membership_products mp ON mp.id = u.membership_product_id
         WHERE u.id = $1`,
       [id],
@@ -264,7 +276,8 @@ export function buscarCuentaAndiPorEmail(emailCrudo: string): Promise<CuentaAndi
       `SELECT u.id, u.display_name, u.email, u.phone, u.membership_status, u.membership_expires_at,
               mp.name AS producto, u.created_at, u.role::text AS role, u.is_test,
               u.membership_source::text AS membership_source,
-              ${SQL_COMPRAS_USUARIO} AS compras
+              ${SQL_COMPRAS_USUARIO} AS compras,
+              ${SQL_MERCADO_COMPRA}
          FROM users u
          LEFT JOIN membership_products mp ON mp.id = u.membership_product_id
         WHERE lower(u.email) = $1

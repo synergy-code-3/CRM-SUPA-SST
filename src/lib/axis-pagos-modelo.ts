@@ -207,22 +207,6 @@ export function correosDeContacto(principal: string, conocidos: readonly string[
   return [...new Set([principal, ...conocidos].map((c) => c.trim().toLowerCase()).filter(Boolean))];
 }
 
-export type MercadoCliente = "USA" | "MXN";
-
-const ES_PAIS_MEXICO = /m[eé]xico/i;
-const LADA_MEXICO = "+52";
-
-// Mercado en que se le vende: USA si hay cualquier señal de USA; MXN por país, lada, cuenta GHL
-// o un cobro real en pesos; null si no se puede saber (otro país o sin datos).
-export function mercadoDeCliente(fichas: readonly FichaContactoAxis[], compras: readonly CompraAxis[]): MercadoCliente | null {
-  if (senalesUsa(fichas, compras).length > 0) return "USA";
-  const porFicha = fichas.some(
-    (f) => (f.pais !== null && ES_PAIS_MEXICO.test(f.pais)) || f.telefono?.startsWith(LADA_MEXICO) || f.cuentaGhl?.toLowerCase() === "mexico",
-  );
-  const pagoEnPesos = compras.some((c) => c.estado === ESTADO_PAGADO && !esRegistroManual(c) && c.moneda?.toLowerCase() === "mxn");
-  return porFicha || pagoEnPesos ? "MXN" : null;
-}
-
 // Membresías del Club en Axis (tabla memberships). Axis la arma sobre todo con
 // las hojas del Club y de Skool; fin_acceso es el año de Club (inscripción +
 // 12 meses) y es lo que ANDI importó para dar acceso.

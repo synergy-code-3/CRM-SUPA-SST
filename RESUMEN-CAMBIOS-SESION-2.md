@@ -485,6 +485,7 @@ Todo el SQL de Captura de Datos vive ahora en `supabase/schema.sql` (idempotente
 
 ### Lista de clientes de ANDI: columna Mercado (USA / MXN) en lugar de Plan
 - La columna "Plan" de la lista se reemplazó por "Mercado" (también en la tarjeta móvil). El plan sigue en la ficha del cliente.
-- ANDI casi no guarda el mercado (3 de 1,003 usuarios con compra de mercado, 994 sin teléfono), así que se toma de Axis: `mercadosPorCorreo` (2 consultas por página) y `mercadoDeCliente` (USA si hay cualquier señal de USA; MXN por país, lada +52, cuenta GHL de México o cobro real en pesos; "—" si no se sabe). `/api/andi/clientes` lo agrega por correo; si Axis falla, la lista sale sin etiqueta.
+- El mercado es el de la **compra más reciente hecha en ANDI** (`purchases.market`; si no lo trae, se deduce de la moneda: usd → USA, mxn → MXN). Quien no ha comprado en ANDI sale "—". Hoy: 1 USA, 2 MXN, 1,000 sin compra. (Una primera versión lo tomaba de la ubicación en Axis y marcaba 151 como USA, personas del Club que viven en USA; se descartó.)
+- `mercadoDeCompra` (andi/modelo.ts) con pruebas; lo leen la lista, la ficha y la cuenta por correo. No usa Axis.
+- La insignia USA de la tarjeta "Pagos en Axis" (verificación) sí usa las señales de Axis (país, lada, GHL, cuenta de Stripe de USA, producto), así que ahí puede salir USA para clientes de USA del Club.
 - SQL pendiente: ninguno.
-- La búsqueda de la lista usa solo el correo principal del contacto en Axis (`emails &&` no tiene índice y recorre ~457 mil filas). Un cliente de ANDI cuyo correo en Axis sea secundario sale sin etiqueta. Pendiente opcional (Axis): índice GIN en `contacts.emails`; también aceleraría la verificación por correo individual.

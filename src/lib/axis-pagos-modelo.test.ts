@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { avisosCoherencia, fechaPrimeraCompraAndi, accesoSegunAxis, esMembresiaClub, categoriaCompra, correosDeContacto, fechaPrimeraCompra, filaACompra, veredictoPago, esRegistroManual, mercadoDeCliente, senalesUsa, montoDeCompra, totalesPorMoneda, etiquetaPlataformaAxis, etiquetaEstadoAxis, type CompraAxis, type FichaContactoAxis, type MembresiaAxis } from "./axis-pagos-modelo";
+import { avisosCoherencia, fechaPrimeraCompraAndi, accesoSegunAxis, esMembresiaClub, categoriaCompra, correosDeContacto, fechaPrimeraCompra, filaACompra, veredictoPago, esRegistroManual, senalesUsa, montoDeCompra, totalesPorMoneda, etiquetaPlataformaAxis, etiquetaEstadoAxis, type CompraAxis, type FichaContactoAxis, type MembresiaAxis } from "./axis-pagos-modelo";
 import type { AccesoAndi } from "./andi/modelo";
 
 const compra = (parcial: Partial<CompraAxis>): CompraAxis => ({
@@ -387,32 +387,5 @@ describe("senalesUsa", () => {
 
   it("no confunde USA con otras palabras ni lada +1x de otros países", () => {
     expect(senalesUsa([ficha({ pais: "Mexico", telefono: "+52155" })], [compra({ producto: "Club Sinergético MUSA" })])).toEqual([]);
-  });
-});
-
-describe("mercadoDeCliente", () => {
-  const ficha = (parcial: Partial<FichaContactoAxis> = {}): FichaContactoAxis => ({ pais: null, telefono: null, cuentaGhl: null, ...parcial });
-
-  it("USA si hay alguna señal de USA, aunque también haya compras en pesos", () => {
-    expect(mercadoDeCliente([ficha({ pais: "Estados Unidos" })], [compra({ moneda: "MXN" })])).toBe("USA");
-  });
-
-  it("MXN por país, lada +52 o cuenta GHL de México", () => {
-    expect(mercadoDeCliente([ficha({ pais: "México" })], [])).toBe("MXN");
-    expect(mercadoDeCliente([ficha({ telefono: "+5215512345678" })], [])).toBe("MXN");
-    expect(mercadoDeCliente([ficha({ cuentaGhl: "mexico" })], [])).toBe("MXN");
-  });
-
-  it("MXN si pagó en pesos con un cobro real y no hay otra señal", () => {
-    expect(mercadoDeCliente([ficha()], [compra({ moneda: "mxn" })])).toBe("MXN");
-  });
-
-  it("no toma el precio de lista de un registro manual como señal", () => {
-    expect(mercadoDeCliente([ficha()], [compra({ plataforma: "club-sheet", moneda: "MXN" })])).toBeNull();
-  });
-
-  it("null cuando no se puede saber (otro país o sin datos)", () => {
-    expect(mercadoDeCliente([ficha({ pais: "Colombia", telefono: "+57300" })], [compra({ moneda: "COP" })])).toBeNull();
-    expect(mercadoDeCliente([], [])).toBeNull();
   });
 });

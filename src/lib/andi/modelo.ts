@@ -113,9 +113,18 @@ export type ClienteAndiFila = {
   producto: string | null;
   creadoEn: string;
   compras: number;
-  // Se llena desde Axis solo en la lista; null = no se sabe.
-  mercado: "USA" | "MXN" | null;
+  // Mercado de su compra más reciente en ANDI; null = no ha comprado en ANDI.
+  mercado: MercadoAndi | null;
 };
+
+export type MercadoAndi = "USA" | "MXN";
+
+// Mercado en el que compró en ANDI: el de la compra, y si no lo trae, el de su moneda.
+export function mercadoDeCompra(market: string | null, currency: string | null): MercadoAndi | null {
+  const clave = market ?? ({ usd: "US", mxn: "MX" } as Record<string, string>)[(currency ?? "").toLowerCase()] ?? null;
+  if (clave === "US") return "USA";
+  return clave === "MX" ? "MXN" : null;
+}
 
 export type PagoAndi = {
   id: string;
