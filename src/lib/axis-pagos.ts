@@ -18,12 +18,14 @@ type FilaContacto = {
   country: string | null; phone_e164: string | null; ghl_account: string | null;
 };
 
+export const AXIS_CORREOS_MAX = 10;
+
 const SQL_CONTACTOS = `
   SELECT id, email_normalized, emails, full_name, country, phone_e164, ghl_account
   FROM contacts
-  WHERE email_normalized = $1 OR emails @> ARRAY[$1]::text[]
+  WHERE email_normalized = ANY($1::text[]) OR emails && $1::text[]
   ORDER BY last_activity_at DESC NULLS LAST
-  LIMIT 5`;
+  LIMIT ${AXIS_CORREOS_MAX}`;
 
 const SQL_COMPRAS = `
   SELECT product_name, source_system, status, amount_cents, charged_amount_cents, currency, purchased_at,
@@ -44,12 +46,16 @@ const SQL_MEMBRESIAS = `
   ORDER BY fin_acceso DESC NULLS LAST`;
 
 // null = Axis no conoce ese correo (caso normal, no es un error).
-export async function obtenerPagosAxis(emailCrudo: string): Promise<PagosAxis | null> {
-  const email = emailCrudo.trim().toLowerCase();
-  if (!EMAIL_VALIDO.test(email)) throw new Error("Correo no válido");
+// Acepta varios correos de la MISMA persona (el actual y sus anteriores): junta sus contactos de Axis.
+export async function obtenerPagosAxis(emailsCrudos: string | readonly string[]): Promise<PagosAxis | null> {
+  const lista = typeof emailsCrudos === "string" ? [emailsCrudos] : emailsCrudos;
+  const emails = [...new Set(lista.map((e) => e.trim().toLowerCase()))];
+  if (emails.length === 0 || emails.length > AXIS_CORREOS_MAX || !emails.every((e) => EMAIL_VALIDO.test(e))) {
+    throw new Error("Correo no válido");
+  }
 
   return conLecturaAxis(async (cliente) => {
-    const contactos = (await cliente.query<FilaContacto>(SQL_CONTACTOS, [email])).rows;
+    const contactos = (await cliente.query<FilaContacto>(SQL_CONTACTOS, [emails])).rows;
     if (contactos.length === 0) return null;
     const compras = (await cliente.query<FilaCompraAxis>(SQL_COMPRAS, [contactos.map((c) => c.id)])).rows;
     const membresias = (await cliente.query<MembresiaAxis>(SQL_MEMBRESIAS, [contactos.map((c) => c.id)])).rows;

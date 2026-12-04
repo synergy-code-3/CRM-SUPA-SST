@@ -14,6 +14,10 @@ import { InsigniaClub } from "./InsigniaClub";
 
 const cacheCuenta = crearCacheAndi<CuentaAndi | null>();
 
+export function limpiarCacheCuenta(): void {
+  cacheCuenta.limpiar();
+}
+
 // compras: lo que Axis dice que pagó (undefined = todavía no carga) para cruzarlo con los accesos.
 export function CuentaAndiTarjeta({ email, compras }: { email: string; compras?: CompraAxis[] }) {
   const [cuenta, setCuenta] = useState<CuentaAndi | null | undefined>(undefined);
@@ -57,9 +61,11 @@ export function CuentaAndiTarjeta({ email, compras }: { email: string; compras?:
 
 function Contenido({ cuenta }: { cuenta: CuentaAndi }) {
   const { cliente: c } = cuenta;
+  const avisoCorreo = cuenta.porCorreoAnterior ? `Este era un correo anterior de la cuenta; ahora usa ${c.email ?? "otro correo"}.` : null;
   const estado = estadoClub(c.membresiaEstado, c.membresiaVence ? new Date(c.membresiaVence) : null, new Date());
   return (
     <div className="space-y-3 text-sm">
+      {avisoCorreo && <p className="rounded-lg border border-silver bg-surface-2 p-2 text-xs text-foreground">{avisoCorreo}</p>}
       <div className="flex flex-wrap items-center gap-2">
         <InsigniaClub estado={estado} />
         {cuenta.esPrueba && <span className="rounded-full border border-silver px-2 py-0.5 text-[10px] font-medium text-muted">CUENTA DE PRUEBA</span>}

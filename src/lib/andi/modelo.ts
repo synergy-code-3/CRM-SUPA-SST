@@ -139,6 +139,10 @@ export type PagoAndi = {
   reembolsadoCentavos: number;
   origen: "plataforma" | "externo";
   esPrueba: boolean;
+  // Pago del proveedor hecho con un correo anterior de la cuenta que ANDI ya no enlaza a ella.
+  correoAnterior?: string;
+  // Pagado con el correo anterior DESPUÉS de cambiarlo: revisar que sea de esta persona.
+  posteriorAlCambio?: boolean;
 };
 
 export type AccesoAndi = {
@@ -152,7 +156,7 @@ export type AccesoAndi = {
 };
 
 export type DetalleClienteAndi = {
-  cliente: ClienteAndiFila & { membresiaFuente: string | null; renuevaEl: string | null; esPrueba: boolean };
+  cliente: ClienteAndiFila & { membresiaFuente: string | null; renuevaEl: string | null; esPrueba: boolean; correosAnteriores?: string[] };
   pagos: PagoAndi[];
   accesos: AccesoAndi[];
 };
@@ -164,6 +168,8 @@ export type CuentaAndi = {
   esPrueba: boolean;
   membresiaFuente: string | null;
   accesos: AccesoAndi[];
+  // El correo consultado ya no es el de la cuenta: fue un correo anterior suyo (cambiado desde el CRM).
+  porCorreoAnterior?: boolean;
 };
 
 export type ListaClientesAndi = { clientes: ClienteAndiFila[]; total: number; pagina: number; tamano: number };

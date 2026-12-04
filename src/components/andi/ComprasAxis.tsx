@@ -44,8 +44,18 @@ const formatearCentavos = (cents: number | null, moneda: string | null): string 
     ? "—"
     : `${(cents / 100).toLocaleString("es-MX", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}${moneda ? ` ${moneda.toUpperCase()}` : ""}`;
 
+type RespuestaAxis = { pagos: PagosAxis | null; otrosCorreos: string[] };
+const cacheOtros = crearCacheAndi<string[]>();
+
+// Tras cambiar un correo, lo guardado con el correo viejo o el nuevo ya no vale.
+export function limpiarCacheAxis(): void {
+  cacheAxis.limpiar();
+  cacheOtros.limpiar();
+}
+
 export function ComprasAxis({ email, onPagos }: { email: string | null; onPagos?: (pagos: PagosAxis | null) => void }) {
   const [pagos, setPagos] = useState<PagosAxis | null | undefined>(undefined);
+  const [otrosCorreos, setOtrosCorreos] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -54,10 +64,15 @@ export function ComprasAxis({ email, onPagos }: { email: string | null; onPagos?
     const clave = email.trim().toLowerCase();
     const guardado = cacheAxis.obtener(clave);
     setPagos(guardado ? guardado.valor : undefined);
+    setOtrosCorreos(cacheOtros.obtener(clave)?.valor ?? []);
     setError(null);
     if (guardado?.fresco) return;
-    api<{ pagos: PagosAxis | null }>(`/api/andi/axis?email=${encodeURIComponent(clave)}`)
-      .then((r) => { cacheAxis.guardar(clave, r.pagos); if (!cancelado) setPagos(r.pagos); })
+    api<RespuestaAxis>(`/api/andi/axis?email=${encodeURIComponent(clave)}`)
+      .then((r) => {
+        cacheAxis.guardar(clave, r.pagos);
+        cacheOtros.guardar(clave, r.otrosCorreos ?? []);
+        if (!cancelado) { setPagos(r.pagos); setOtrosCorreos(r.otrosCorreos ?? []); }
+      })
       .catch((err) => { if (!cancelado) setError(mensajeError(err, "No se pudo consultar Axis.")); });
     return () => { cancelado = true; };
   }, [email]);
@@ -77,7 +92,12 @@ export function ComprasAxis({ email, onPagos }: { email: string | null; onPagos?
       ) : pagos === null ? (
         <p className="text-sm text-danger">Axis no tiene registro de este correo: no hay pagos que lo respalden.</p>
       ) : (
-        <ListaCompras pagos={pagos} />
+        <>
+          {otrosCorreos.length > 0 && (
+            <p className="mb-2 text-xs text-muted">Incluye lo registrado con los otros correos de esta cuenta de ANDI: {otrosCorreos.join(", ")}</p>
+          )}
+          <ListaCompras pagos={pagos} />
+        </>
       )}
     </Tarjeta>
   );

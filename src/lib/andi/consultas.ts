@@ -291,3 +291,64 @@ export function buscarCuentaAndiPorEmail(emailCrudo: string): Promise<CuentaAndi
     return { cliente: aCliente(fila), rol: fila.role, esPrueba: fila.is_test, membresiaFuente: fila.membership_source, accesos };
   });
 }
+
+// Correos (en minúsculas) que hoy son el correo de OTRA cuenta de ANDI, o su correo anterior (si ANDI ya
+// guarda correos anteriores en user_email_aliases).
+export function correosDeOtrasCuentas(correos: string[], exceptoId: string): Promise<Set<string>> {
+  if (correos.length === 0 || !UUID.test(exceptoId)) return Promise.resolve(new Set());
+  return conLecturaAndi(async (db) => {
+    const { rows } = await db.query<{ email: string }>(
+      "SELECT lower(email) AS email FROM users WHERE lower(email) = ANY($1::text[]) AND id <> $2",
+      [correos, exceptoId],
+    );
+    const hayAlias = await db.query<{ existe: boolean }>("SELECT to_regclass('public.user_email_aliases') IS NOT NULL AS existe");
+    const alias = hayAlias.rows[0]?.existe
+      ? (await db.query<{ email: string }>("SELECT email FROM user_email_aliases WHERE email = ANY($1::text[]) AND user_id <> $2", [correos, exceptoId])).rows
+      : [];
+    return new Set([...rows, ...alias].map((r) => r.email));
+  });
+}
+
+// Cobros de proveedor hechos con correos anteriores que ANDI dejó sin cuenta (user_id NULL tras una
+// reimportación). Los enlazados a esta cuenta ya salen en leerPagos; los de otra cuenta no se tocan; los que
+// ya aparecen como compra o pago de esta cuenta no se repiten.
+const SQL_PAGOS_CORREO_ANTERIOR = `
+  SELECT e.id, e.paid_at AS fecha, e.description AS concepto, e.provider::text AS proveedor,
+         e.provider_payment_id AS id_pago, e.amount_cents AS monto, upper(e.currency) AS moneda,
+         e.status::text AS estado, e.installment_months AS meses,
+         e.refunded_amount_cents AS reembolsado, e.is_test AS es_prueba, lower(e.email) AS correo
+    FROM external_payments e
+   WHERE e.user_id IS NULL AND lower(e.email) = ANY($2::text[])
+     AND NOT EXISTS (SELECT 1 FROM purchases pu
+                      WHERE pu.id = e.purchase_id AND pu.user_id = $1 AND pu.status IN (${ESTADOS_COMPRA_SQL}))
+     AND NOT EXISTS (SELECT 1 FROM payments p
+                      WHERE p.user_id = $1 AND p.processor_payment_id = e.provider_payment_id)
+   ORDER BY e.paid_at DESC NULLS LAST
+   LIMIT 500`;
+
+export function pagosPorCorreosAnteriores(id: string, anteriores: { email: string; dejadoEn: string | null }[]): Promise<PagoAndi[]> {
+  if (anteriores.length === 0 || !UUID.test(id)) return Promise.resolve([]);
+  const dejadoEn = new Map(anteriores.map((a) => [a.email, a.dejadoEn]));
+  return conLecturaAndi(async (db) => {
+    const { rows } = await db.query<FilaPago & { correo: string }>(SQL_PAGOS_CORREO_ANTERIOR, [id, [...dejadoEn.keys()]]);
+    return rows.map((f) => {
+      const cambio = dejadoEn.get(f.correo) ?? null;
+      const posterior = !!(cambio && f.fecha && f.fecha.getTime() > Date.parse(cambio));
+      return { ...aPago(f, "externo"), correoAnterior: f.correo, posteriorAlCambio: posterior };
+    });
+  });
+}
+
+// Id y correo actual de la cuenta de ANDI con ese correo (o por id). null si no existe.
+export function cuentaAndiBasica(por: { email: string } | { id: string }): Promise<{ id: string; email: string | null } | null> {
+  if ("id" in por && !UUID.test(por.id)) return Promise.resolve(null);
+  return conLecturaAndi(async (db) => {
+    const { rows } = "id" in por
+      ? await db.query<{ id: string; email: string | null }>("SELECT id, lower(email) AS email FROM users WHERE id = $1", [por.id])
+      : await db.query<{ id: string; email: string | null }>(
+          "SELECT id, lower(email) AS email FROM users WHERE lower(email) = $1 ORDER BY created_at LIMIT 1",
+          [por.email.trim().toLowerCase()],
+        );
+    return rows[0] ?? null;
+  });
+}

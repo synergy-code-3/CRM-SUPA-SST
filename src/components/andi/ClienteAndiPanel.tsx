@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Calendar, CalendarClock, CreditCard, Mail, Phone, ShieldCheck, Tag, X } from "lucide-react";
+import { Calendar, CalendarClock, CreditCard, History, IdCard, Mail, Pencil, Phone, ShieldCheck, Tag, X } from "lucide-react";
 import { api } from "@/lib/captura-datos/cliente";
 import { mensajeError } from "@/components/captura-datos/mensajeError";
 import { DatoFila, Tarjeta } from "@/components/ClientePanel";
@@ -10,14 +10,21 @@ import {
   type DetalleClienteAndi,
 } from "@/lib/andi/modelo";
 import { crearCacheAndi } from "@/lib/andi/cache";
+import { useSesion } from "@/lib/session-context";
+import { tienePermiso } from "@/lib/permisos";
 import { InsigniaClub } from "./InsigniaClub";
-import { ComprasAxis } from "./ComprasAxis";
+import { EditarContactoAndi } from "./EditarContactoAndi";
+import { HistorialAndi } from "./HistorialAndi";
+import { ComprasAxis, limpiarCacheAxis } from "./ComprasAxis";
+import { limpiarCacheCuenta } from "./CuentaAndi";
 
 const cacheDetalle = crearCacheAndi<DetalleClienteAndi>();
 
-export function ClienteAndiPanel({ clienteId, onClose }: { clienteId: string; onClose: () => void }) {
+export function ClienteAndiPanel({ clienteId, onClose, onActualizado }: { clienteId: string; onClose: () => void; onActualizado?: () => void }) {
   const [detalle, setDetalle] = useState<DetalleClienteAndi | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  const [recarga, setRecarga] = useState(0);
 
   useEffect(() => {
     let cancelado = false;
@@ -29,7 +36,15 @@ export function ClienteAndiPanel({ clienteId, onClose }: { clienteId: string; on
       .then((r) => { cacheDetalle.guardar(clienteId, r); if (!cancelado) setDetalle(r); })
       .catch((err) => { if (!cancelado) setError(mensajeError(err, "No se pudo consultar ANDI.")); });
     return () => { cancelado = true; };
-  }, [clienteId]);
+  }, [clienteId, recarga]);
+
+  const alGuardar = () => {
+    cacheDetalle.limpiar();
+    limpiarCacheAxis();
+    limpiarCacheCuenta();
+    setRecarga((n) => n + 1);
+    onActualizado?.();
+  };
 
   useEffect(() => {
     const alTeclear = (e: KeyboardEvent) => e.key === "Escape" && onClose();
@@ -51,15 +66,19 @@ export function ClienteAndiPanel({ clienteId, onClose }: { clienteId: string; on
         ) : !detalle ? (
           <div className="flex flex-1 items-center justify-center text-sm text-muted">Cargando…</div>
         ) : (
-          <Contenido detalle={detalle} onClose={onClose} />
+          <Contenido detalle={detalle} onClose={onClose} onGuardado={alGuardar} />
         )}
       </div>
     </div>
   );
 }
 
-function Contenido({ detalle, onClose }: { detalle: DetalleClienteAndi; onClose: () => void }) {
+function Contenido({ detalle, onClose, onGuardado }: { detalle: DetalleClienteAndi; onClose: () => void; onGuardado: () => void }) {
   const { cliente: c, pagos, accesos } = detalle;
+  const { usuario } = useSesion();
+  const puedeEditar = !!usuario && tienePermiso(usuario.rol, "editarAndi");
+  const [editando, setEditando] = useState(false);
+  const [tab, setTab] = useState<"ficha" | "historial">("ficha");
   const estado = estadoClub(c.membresiaEstado, c.membresiaVence ? new Date(c.membresiaVence) : null, new Date());
   const totales = totalesPorMoneda(pagos);
   const nombre = c.nombre ?? c.email ?? "Sin nombre";
@@ -88,13 +107,45 @@ function Contenido({ detalle, onClose }: { detalle: DetalleClienteAndi; onClose:
         </div>
       </div>
 
+      <nav className="flex flex-none gap-1 overflow-x-auto border-b border-silver/70 bg-surface-2 px-3 py-1.5">
+        {([["ficha", "Ficha", IdCard], ["historial", "Historial de cambios", History]] as const).map(([clave, etiqueta, Icono]) => (
+          <button
+            key={clave}
+            onClick={() => setTab(clave)}
+            className={`ease-spring flex flex-none items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition ${
+              tab === clave ? "bg-surface text-primary-deep shadow-sm" : "text-muted hover:text-foreground"
+            }`}
+          >
+            <Icono className="h-3.5 w-3.5" strokeWidth={1.75} />
+            {etiqueta}
+          </button>
+        ))}
+      </nav>
+
+      {tab === "historial" ? (
+        <HistorialAndi clienteId={c.id} />
+      ) : (
       <div className="flex-1 space-y-4 overflow-y-auto p-5">
-        <Tarjeta titulo="Contacto">
-          <div className="space-y-2 text-sm">
-            <DatoFila icon={Mail} label="Correo" valor={c.email} />
-            <DatoFila icon={Phone} label="Teléfono" valor={c.telefono} />
-            <DatoFila icon={Calendar} label="Alta en ANDI" valor={formatearFechaIso(c.creadoEn)} />
-          </div>
+        <Tarjeta
+          titulo="Contacto"
+          acciones={puedeEditar && !editando ? (
+            <button onClick={() => setEditando(true)} className="ease-spring flex items-center gap-1 rounded-lg border border-silver px-2 py-1 text-xs font-medium text-muted transition hover:text-foreground">
+              <Pencil className="h-3 w-3" strokeWidth={1.75} /> Editar
+            </button>
+          ) : undefined}
+        >
+          {editando ? (
+            <EditarContactoAndi cliente={c} onCancelar={() => setEditando(false)} onGuardado={() => { setEditando(false); onGuardado(); }} />
+          ) : (
+            <div className="space-y-2 text-sm">
+              <DatoFila icon={Mail} label="Correo" valor={c.email} />
+              <DatoFila icon={Phone} label="Teléfono" valor={c.telefono} />
+              {(c.correosAnteriores?.length ?? 0) > 0 && (
+                <DatoFila icon={History} label="Correos anteriores" valor={c.correosAnteriores?.join(", ") ?? null} />
+              )}
+              <DatoFila icon={Calendar} label="Alta en ANDI" valor={formatearFechaIso(c.creadoEn)} />
+            </div>
+          )}
         </Tarjeta>
 
         <Tarjeta titulo="Club Sinergético">
@@ -151,6 +202,12 @@ function Contenido({ detalle, onClose }: { detalle: DetalleClienteAndi; onClose:
                     {p.mesesSinIntereses ? ` · ${p.mesesSinIntereses} meses` : ""}
                     {p.reembolsadoCentavos > 0 ? ` · reembolsado ${formatearMonto(p.reembolsadoCentavos, p.moneda)}` : ""}
                   </p>
+                  {p.correoAnterior && (
+                    <p className={`text-xs ${p.posteriorAlCambio ? "text-danger" : "text-muted"}`}>
+                      Pagado con el correo anterior {p.correoAnterior}
+                      {p.posteriorAlCambio ? " después del cambio de correo: confirma que sea de esta persona" : ""}
+                    </p>
+                  )}
                   {p.idPago && <p className="truncate font-mono text-[11px] text-muted" title={p.idPago}>{p.idPago}</p>}
                 </li>
               ))}
@@ -158,6 +215,7 @@ function Contenido({ detalle, onClose }: { detalle: DetalleClienteAndi; onClose:
           )}
         </Tarjeta>
       </div>
+      )}
     </>
   );
 }

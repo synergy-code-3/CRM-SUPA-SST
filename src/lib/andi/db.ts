@@ -13,7 +13,7 @@ const CONEXIONES_MAX = 3;
 
 // Verifica el certificado del servidor. Con el pooler de Supabase hace falta su
 // CA (ANDI_DATABASE_CA). Solo si no se puede, ANDI_DB_SSL_INSECURE=1 lo omite.
-function opcionesSsl(): { ca: string; rejectUnauthorized: true } | { rejectUnauthorized: boolean } {
+export function opcionesSsl(): { ca: string; rejectUnauthorized: true } | { rejectUnauthorized: boolean } {
   // En .env el PEM va en una línea, con los saltos escritos como \n.
   const ca = process.env.ANDI_DATABASE_CA?.replace(/\\n/g, "\n");
   if (ca) return { ca, rejectUnauthorized: true };

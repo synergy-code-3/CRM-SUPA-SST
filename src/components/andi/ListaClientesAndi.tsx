@@ -302,6 +302,7 @@ function ListaInterna() {
       {seleccionado && (
         <ClienteAndiPanel
           clienteId={seleccionado}
+          onActualizado={actualizar}
           onClose={() => {
             setSeleccionado(null);
             if (searchParams.get("cliente")) router.replace("/andi");

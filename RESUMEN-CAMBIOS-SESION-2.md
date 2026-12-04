@@ -493,3 +493,24 @@ Todo el SQL de Captura de Datos vive ahora en `supabase/schema.sql` (idempotente
 ### Ficha de cliente de ANDI: logo de ANDI de fondo en el encabezado
 - El logo oficial de ANDI (el del selector de programa del repo club_sinergetico, `apps/web/public/programas/andi.svg`, copiado a `public/programas/andi.svg`) es el fondo del encabezado donde va el nombre, igual que el logo del evento en el encabezado del Club (capa `bg-cover bg-center` + degradado oscuro encima). Sustituye a la marca de agua del panel.
 - SQL pendiente: ninguno.
+
+### ANDI: editar nombre, correo y teléfono desde la ficha (4 dic)
+- Botón "Editar" en la tarjeta Contacto de la ficha de ANDI (permiso nuevo `editarAndi`, solo admin). `PATCH /api/andi/clientes/[id]`.
+- Orden: 1) correo en Supabase Auth de ANDI (Admin API, `email_confirm: true`, sin mandar códigos) 2) `users` en transacción con `FOR UPDATE` 3) si falla, se revierte Auth. Así `syncVerifiedEmail` de ANDI no revierte el cambio. Sin aviso por correo desde el CRM.
+- Validación: correo en minúsculas, teléfono `+<dígitos>` (E.164) o vacío, nombre 2–80; rechaza correo/teléfono ya usados por otra cuenta; si hay reclamos de acceso o créditos pendientes con el correo viejo, pide confirmar.
+- Código: `src/lib/andi/{edicion,edicion-modelo,edicion-auditoria,db-escritura,auth-admin}.ts`, `EditarContactoAndi.tsx`. Pruebas: `edicion-modelo.test.ts`, `edicion.test.ts`.
+- Variables nuevas (.env.local y Vercel): `ANDI_WRITE_DATABASE_URL` (rol `crm_escritura`), `ANDI_SUPABASE_URL`, `ANDI_SUPABASE_SECRET_KEY`.
+- SQL pendiente en el CRM: tabla `andi_ediciones` (al final de `supabase/schema.sql`), auditoría con antes/después y resultado (`ok`/`error`/`inconsistente`).
+- SQL pendiente en ANDI: `GRANT USAGE ON SCHEMA extensions TO crm_escritura;` (sin él, UPDATE/SELECT de `users` falla con "permission denied for schema extensions" por la columna generada `search_folded`).
+- (4 dic, revisado) Cambio de correo que conserva todo:
+  - Membresía, accesos, compras y pagos de la plataforma ANDI van por id de cuenta: no cambian.
+  - Reclamos de acceso `PENDING` pasan al correo nuevo (código invalidado). NO se reescriben `credit_grant_outbox` (el banco externo identifica la cartera por correo: moverlos partiría los créditos), `external_payments` ni `purchases.claim_email`.
+  - Formulario: correo escrito dos veces + motivo obligatorio (queda en `andi_ediciones.motivo`). Avisos previos: reclamos, créditos en el banco, compras por reclamar y pagos de proveedor con el correo actual.
+  - Correos anteriores (del rastro `andi_ediciones`): la ficha los muestra; "Pagos" incluye pagos de proveedor hechos con ellos que ANDI dejó sin cuenta; "Pagos en Axis" busca con todos los correos de la cuenta; "Verificar pago" encuentra la cuenta aunque se escriba un correo anterior. Se excluyen correos que hoy usa otra cuenta.
+  - Si ANDI crea la tabla `user_email_aliases` (propuesta para su equipo), el CRM guarda ahí el correo anterior en la misma transacción (y lo suelta si la persona vuelve a él). Mientras no exista, no la toca.
+- SQL pendiente en el CRM: crear `andi_ediciones` (no existe aún: PGRST205) con `motivo` e índice por correo anterior (final de `supabase/schema.sql`), luego `notify pgrst, 'reload schema';`.
+- Pendiente en ANDI (equipo de ANDI, por PR): tabla `user_email_aliases` y consultarla en importadores de pagos (no desenlazar), Kajabi/Skool (no duplicar cuentas), extender (Axis), webhooks/claims y banco.
+- Revisiones (código, seguridad, BD) aplicadas: rastro abierto ANTES del cambio (sin rastro no hay cambio, `autor_id` incluido); un correo que el rastro liga a otra persona no se usa ni para unir datos ni como correo nuevo; pagos con correo anterior posteriores al cambio salen marcados para revisar; reversión de Auth hacia el correo que tenga la ficha; solo se escriben las columnas que cambian; `FOR NO KEY UPDATE` + `lock_timeout 3s`; teléfonos heredados sin "+" no bloquean editar el nombre; logs sin datos personales; cachés de Axis y cuenta se limpian al guardar.
+- `crm_escritura` ya no usa `UPDATE (email)` de `credit_grant_outbox`: revocable con `REVOKE UPDATE (email) ON credit_grant_outbox FROM crm_escritura;`.
+- Pendiente de decidir: límite de cambios de correo por admin/hora y retención/purga de `andi_ediciones` (guarda datos personales).
+- Pestaña "Historial de cambios" en la ficha de ANDI (`HistorialAndi.tsx`, `GET /api/andi/clientes/[id]/historial`, permiso `verAndi`): quién, cuándo, campo antes → después, motivo y resultado. Solo se pide al abrir la pestaña. Sin purga: el historial se conserva (decisión del 4 dic). `verAndi` solo admin es intencional; sin límite de cambios por hora (decisión). `REVOKE UPDATE (email) ON credit_grant_outbox` ya aplicado.

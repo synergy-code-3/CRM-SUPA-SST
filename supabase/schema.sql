@@ -1388,3 +1388,32 @@ commit;
 
 analyze clientes;
 analyze otras_ofertas_clientes;
+
+-- Rastro de las ediciones de contacto (nombre, correo, teléfono) de clientes de ANDI hechas desde el CRM.
+-- Se abre ANTES de tocar ANDI (resultado 'pendiente') y se cierra al final: sin rastro no hay cambio.
+-- Guarda datos personales antes/después a propósito: de aquí salen los "correos anteriores" de cada cuenta
+-- (para seguir rastreando pagos y compras hechas con ellos) y sirve para reparar si Auth y la ficha quedan
+-- distintos (resultado 'inconsistente'). Correos en minúsculas. Sin llaves foráneas: ANDI es otra base.
+create table if not exists andi_ediciones (
+  id bigserial primary key,
+  en timestamptz not null default now(),
+  andi_user_id uuid not null,
+  autor text not null,
+  autor_id uuid,
+  campos text[] not null,
+  antes jsonb not null,
+  despues jsonb not null,
+  resultado text not null,
+  detalle text,
+  motivo text
+);
+alter table andi_ediciones add column if not exists autor_id uuid;
+alter table andi_ediciones add column if not exists motivo text;
+alter table andi_ediciones drop constraint if exists andi_ediciones_resultado_check;
+alter table andi_ediciones add constraint andi_ediciones_resultado_check
+  check (resultado in ('pendiente','ok','error','inconsistente'));
+create index if not exists idx_andi_ediciones_usuario on andi_ediciones (andi_user_id, id desc);
+-- Buscar a qué cuenta perteneció un correo (como correo de antes o de después).
+create index if not exists idx_andi_ediciones_correo_antes on andi_ediciones ((antes ->> 'email')) where resultado = 'ok';
+create index if not exists idx_andi_ediciones_correo_despues on andi_ediciones ((despues ->> 'email')) where resultado = 'ok';
+alter table andi_ediciones enable row level security;
