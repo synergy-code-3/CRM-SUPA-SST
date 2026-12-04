@@ -94,11 +94,15 @@ async function soltarAlias(db: PoolClient, id: string, nuevo: string): Promise<v
 }
 
 // El correo viejo queda como correo anterior de la cuenta, para que ANDI siga enlazando lo que llegue con él.
+// Sin alias si el viejo no es un correo o si otra cuenta lo tiene con otras mayúsculas: el trigger de ANDI lo rechazaría y tumbaría el cambio.
 async function guardarAlias(db: PoolClient, id: string, viejo: string, autor: Autor): Promise<boolean> {
+  if (!/^[^\s@]+@[^\s@]+$/.test(viejo) || viejo.length > 254) return false;
+  const ajena = await db.query("SELECT 1 FROM users WHERE lower(btrim(email)) = $1 AND id <> $2 LIMIT 1", [viejo, id]);
+  if (ajena.rowCount) return false;
   const r = await db.query(
     `INSERT INTO user_email_aliases (email, user_id, source, created_by) VALUES ($1, $2, 'crm-email-change', $3)
      ON CONFLICT (email) DO NOTHING`,
-    [viejo, id, autor.nombre.slice(0, 120)],
+    [viejo, id, autor.nombre.trim().slice(0, 120) || null],
   );
   return (r.rowCount ?? 0) > 0;
 }
@@ -130,7 +134,13 @@ async function actualizarUsuario(antes: FilaUsuario, nuevo: ContactoAndi, campos
     const viejo = minus(antes.email);
     const cambiaCorreo = campos.includes("email") && viejo !== "";
     const conAlias = cambiaCorreo && (await existeTablaAlias(db));
-    if (conAlias) await soltarAlias(db, id, nuevo.email);
+    if (conAlias) {
+      // Mismos candados que el trigger de ANDI, en orden fijo y antes de escribir: un alta simultánea no se traba con este cambio.
+      for (const k of [viejo, minus(nuevo.email)].sort()) {
+        await db.query("SELECT pg_advisory_xact_lock(hashtextextended('user-email:' || $1, 0))", [k]);
+      }
+      await soltarAlias(db, id, nuevo.email);
+    }
     const r = await db.query<FilaUsuario>(SQL_UPDATE_USUARIO, [
       id, nuevo.nombre, nuevo.telefono, nuevo.email, campos.includes("nombre"), campos.includes("telefono"), campos.includes("email"),
     ]);

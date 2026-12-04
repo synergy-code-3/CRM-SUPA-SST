@@ -110,10 +110,21 @@ describe("editarContactoAndi: orden y alcance", () => {
     const iUpdate = qs.findIndex((q) => q.includes("UPDATE users"));
     const iInsert = qs.findIndex((q) => q.startsWith("INSERT INTO user_email_aliases"));
     expect(iDelete).toBeGreaterThan(-1);
+    const candados = m.escritura.mock.calls.filter(([q]) => String(q).includes("pg_advisory_xact_lock")).map(([, p]) => (p as string[])[0]);
+    expect(candados).toEqual(["nuevo@x.com", "viejo@x.com"]);
+    expect(qs.findIndex((q) => q.includes("pg_advisory_xact_lock"))).toBeLessThan(iDelete);
     expect(iDelete).toBeLessThan(iUpdate);
     expect(iUpdate).toBeLessThan(iInsert);
     const insert = m.escritura.mock.calls.find(([q]) => String(q).startsWith("INSERT INTO user_email_aliases"));
     expect(insert?.[1]).toEqual(["viejo@x.com", ID, "Admin"]);
+  });
+
+  it("no guarda el alias si otra cuenta tiene el correo viejo con otras mayúsculas (el trigger de ANDI lo rechazaría), y el cambio sigue", async () => {
+    m.tablaAlias.existe = true;
+    escrituraNormal((sql) => (sql.includes("lower(btrim(email))") ? { rowCount: 1, rows: [{}] } : undefined));
+    const r = await editarContactoAndi(ID, entrada, ADMIN, true);
+    expect(r).toMatchObject({ estado: "ok", migrados: { aliasGuardado: false } });
+    expect(sqlsEscritura().some((q) => q.startsWith("INSERT INTO user_email_aliases"))).toBe(false);
   });
 
   it("rechaza un correo que es correo anterior de OTRA cuenta", async () => {
