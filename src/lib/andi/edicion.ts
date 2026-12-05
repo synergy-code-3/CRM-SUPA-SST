@@ -151,16 +151,18 @@ async function actualizarUsuario(antes: FilaUsuario, nuevo: ContactoAndi, campos
   });
 }
 
-// Correo que tiene hoy la ficha (undefined si no se pudo leer). Un COMMIT con la conexión caída puede
-// haberse aplicado, y otro admin pudo cambiarlo mientras tanto: se relee antes de revertir.
-async function correoEnFicha(id: string): Promise<string | null | undefined> {
+// Ficha como está hoy (undefined si no se pudo leer). Un COMMIT con la conexión caída puede
+// haberse aplicado, y otro admin pudo cambiarla mientras tanto: se relee antes de revertir.
+async function fichaActual(id: string): Promise<FilaUsuario | null | undefined> {
   try {
-    const fila = await conLecturaAndi((db) => leerUsuario(db, id));
-    return fila ? minus(fila.email) || null : null;
+    return (await conLecturaAndi((db) => leerUsuario(db, id))) ?? null;
   } catch {
     return undefined;
   }
 }
+
+const quedoAplicado = (fila: FilaUsuario, nuevo: ContactoAndi, campos: CampoContacto[]): boolean =>
+  !camposCambiados(aContacto(fila), nuevo).some((c) => campos.includes(c));
 
 // Auth se lleva al correo que tiene la ficha, y solo si sigue con el que pusimos nosotros.
 async function revertirAuth(supabaseId: string, destino: string, nuestro: string): Promise<boolean> {
@@ -171,6 +173,16 @@ async function revertirAuth(supabaseId: string, destino: string, nuestro: string
   } catch (err) {
     console.error("[andi] no se pudo revertir el correo en Auth", codigoError(err));
     return false;
+  }
+}
+
+// Auth ya traía el correo nuevo (de un intento anterior o de otro admin en curso): no se toca, para no
+// deshacer un cambio ajeno, pero si queda distinto de la ficha se avisa en vez de decir "no se modificó nada".
+async function authCoincide(supabaseId: string, nuevo: string): Promise<boolean> {
+  try {
+    return (await correoEnAuth(supabaseId)) !== nuevo;
+  } catch {
+    return true;
   }
 }
 
@@ -227,22 +239,22 @@ const detalleMigrados = (m: Migrados): string => `reclamos movidos: ${m.reclamos
 
 async function aplicarCambios(antes: FilaUsuario, nuevo: ContactoAndi, campos: CampoContacto[], autor: Autor, rastro: number): Promise<ResultadoEdicion> {
   const cerrar = (c: CierreRastro) => cerrarRastro(rastro, c);
-  let authCambiado = false;
+  const auth = { toca: campos.includes("email") && Boolean(antes.supabase_id), cambiado: false };
   try {
-    if (campos.includes("email") && antes.supabase_id) {
-      authCambiado = (await correoEnAuth(antes.supabase_id)) !== nuevo.email;
-      if (authCambiado) await cambiarCorreoEnAuth(antes.supabase_id, nuevo.email);
+    if (auth.toca && antes.supabase_id) {
+      auth.cambiado = (await correoEnAuth(antes.supabase_id)) !== nuevo.email;
+      if (auth.cambiado) await cambiarCorreoEnAuth(antes.supabase_id, nuevo.email);
     }
     const { contacto, migrados } = await actualizarUsuario(antes, nuevo, campos, autor);
     await cerrar({ resultado: "ok", despues: contacto, detalle: detalleMigrados(migrados) });
     return { estado: "ok", contacto, campos, migrados };
   } catch (err) {
-    return manejarFalla(err, antes, nuevo, campos, authCambiado, cerrar);
+    return manejarFalla(err, antes, nuevo, campos, auth, cerrar);
   }
 }
 
 async function manejarFalla(
-  err: unknown, antes: FilaUsuario, nuevo: ContactoAndi, campos: CampoContacto[], authCambiado: boolean,
+  err: unknown, antes: FilaUsuario, nuevo: ContactoAndi, campos: CampoContacto[], auth: { toca: boolean; cambiado: boolean },
   cerrar: (c: CierreRastro) => Promise<void>,
 ): Promise<ResultadoEdicion> {
   const viejo = aContacto(antes);
@@ -252,13 +264,14 @@ async function manejarFalla(
   }
   const codigo = codigoError(err);
   console.error("[andi] edición de contacto", codigo);
-  const enFicha = authCambiado ? await correoEnFicha(antes.id) : undefined;
-  if (authCambiado && enFicha === nuevo.email) {
-    await cerrar({ resultado: "ok", despues: nuevo, detalle: "commit confirmado tras error de conexión" });
-    return { estado: "ok", contacto: nuevo, campos, migrados: SIN_MIGRAR };
+  const ficha = await fichaActual(antes.id);
+  if (ficha && quedoAplicado(ficha, nuevo, campos)) {
+    await cerrar({ resultado: "ok", despues: aContacto(ficha), detalle: "commit confirmado tras error de conexión" });
+    return { estado: "ok", contacto: aContacto(ficha), campos, migrados: SIN_MIGRAR };
   }
-  const destino = enFicha || minus(viejo.email);
-  const revertido = authCambiado && antes.supabase_id ? await revertirAuth(antes.supabase_id, destino, nuevo.email) : true;
+  const destino = (ficha ? minus(ficha.email) : "") || minus(viejo.email);
+  const sb = auth.toca ? antes.supabase_id : null;
+  const revertido = !sb ? true : auth.cambiado ? await revertirAuth(sb, destino, nuevo.email) : await authCoincide(sb, nuevo.email);
   await cerrar({ resultado: revertido ? "error" : "inconsistente", despues: viejo, detalle: codigo });
   if (!revertido) return falla(500, "El correo cambió en el inicio de sesión pero no en la ficha, y no se pudo revertir. Se dejó registro para repararlo a mano.");
   if (err instanceof ConflictoEdicion) return falla(409, err.message);

@@ -296,6 +296,79 @@ describe("editarContactoAndi: fallas y reversión", () => {
     expect(sqlsEscritura().some((q) => q.includes("UPDATE users"))).toBe(false);
   });
 
+  it("si Auth ya tenía el correo nuevo (intento anterior u otro admin en curso) y falla users, no lo toca y avisa inconsistencia", async () => {
+    fallaEscritura(new Error("boom"));
+    m.correoEnAuth.mockReset();
+    m.correoEnAuth.mockResolvedValue("nuevo@x.com");
+    const r = await editarContactoAndi(ID, entrada, ADMIN, false);
+    expect(r).toMatchObject({ estado: "error", codigo: 500 });
+    expect(m.cambiarAuth).not.toHaveBeenCalled();
+    expect(m.cerrar).toHaveBeenCalledWith(7, expect.objectContaining({ resultado: "inconsistente" }));
+  });
+
+  it("si el COMMIT de un cambio sin correo se aplicó aunque falló la conexión, da ok", async () => {
+    fallaEscritura(new Error("conexión caída"));
+    let lecturas = 0;
+    m.lectura.mockImplementation(async (sql: string) => {
+      const c = comunes(sql);
+      if (c) return c;
+      if (sql.includes("FROM users WHERE id")) return { rows: [++lecturas === 1 ? previo : { ...previo, display_name: "Ana María" }] };
+      return { rowCount: 0, rows: [] };
+    });
+    const r = await editarContactoAndi(ID, { ...entrada, nombre: "Ana María", email: "viejo@x.com", emailConfirmacion: "viejo@x.com" }, ADMIN, false);
+    expect(r.estado).toBe("ok");
+    expect(m.cerrar).toHaveBeenCalledWith(7, expect.objectContaining({ resultado: "ok" }));
+  });
+
+  it("si falla guardar el alias, la transacción falla entera y Auth se revierte", async () => {
+    m.tablaAlias.existe = true;
+    escrituraNormal((sql) => {
+      if (sql.includes("INSERT INTO user_email_aliases")) throw Object.assign(new Error("dup"), { code: "23505" });
+      return undefined;
+    });
+    const r = await editarContactoAndi(ID, entrada, ADMIN, false);
+    expect(r).toMatchObject({ estado: "error", codigo: 502 });
+    expect(m.cambiarAuth).toHaveBeenLastCalledWith(SB, "viejo@x.com");
+    expect(m.cerrar).toHaveBeenCalledWith(7, expect.objectContaining({ resultado: "error" }));
+  });
+
+  it("si la fila está ocupada (lock_timeout) no escribe users y revierte Auth", async () => {
+    escrituraNormal((sql) => {
+      if (sql.includes("FOR NO KEY UPDATE")) throw Object.assign(new Error("lock"), { code: "55P03" });
+      return undefined;
+    });
+    const r = await editarContactoAndi(ID, entrada, ADMIN, false);
+    expect(r).toMatchObject({ estado: "error", codigo: 502 });
+    expect(sqlsEscritura().some((q) => q.includes("UPDATE users"))).toBe(false);
+    expect(m.cambiarAuth).toHaveBeenLastCalledWith(SB, "viejo@x.com");
+  });
+
+  it("si falla cambiar Auth no toca users", async () => {
+    m.cambiarAuth.mockRejectedValueOnce(new Error("sin red"));
+    m.correoEnAuth.mockReset();
+    m.correoEnAuth.mockResolvedValue("viejo@x.com");
+    const r = await editarContactoAndi(ID, entrada, ADMIN, false);
+    expect(r).toMatchObject({ estado: "error", codigo: 502 });
+    expect(m.escritura).not.toHaveBeenCalled();
+    expect(m.cambiarAuth).toHaveBeenCalledTimes(1);
+  });
+
+  it("sin cuenta de Auth (supabase_id nulo) cambia solo la ficha", async () => {
+    const sinAuth = { ...previo, supabase_id: null };
+    m.lectura.mockImplementation(async (sql: string) => comunes(sql) ?? (sql.includes("FROM users WHERE id") ? { rows: [sinAuth] } : { rowCount: 0, rows: [{ n: 0 }] }));
+    escrituraNormal((sql) => (sql.includes("FOR NO KEY UPDATE") ? { rows: [sinAuth] } : undefined));
+    const r = await editarContactoAndi(ID, entrada, ADMIN, false);
+    expect(r.estado).toBe("ok");
+    expect(m.correoEnAuth).not.toHaveBeenCalled();
+    expect(m.cambiarAuth).not.toHaveBeenCalled();
+  });
+
+  it("sin la tabla de alias no toma candados ni toca user_email_aliases", async () => {
+    const r = await editarContactoAndi(ID, entrada, ADMIN, false);
+    expect(r).toMatchObject({ estado: "ok", migrados: { aliasGuardado: false } });
+    expect(sqlsEscritura().some((q) => /advisory|user_email_aliases/.test(q))).toBe(false);
+  });
+
   it("no guarda correos en el detalle de la auditoría", async () => {
     fallaEscritura(Object.assign(new Error("Key (email)=(nuevo@x.com) already exists"), { code: "23505" }));
     await editarContactoAndi(ID, entrada, ADMIN, false);

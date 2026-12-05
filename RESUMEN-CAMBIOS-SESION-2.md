@@ -521,3 +521,10 @@ Todo el SQL de Captura de Datos vive ahora en `supabase/schema.sql` (idempotente
 - CRM: tras bloquear la fila toma los candados de ambos correos en orden (evita bloqueo mutuo con un registro simultáneo); `guardarAlias` no guarda alias si el correo viejo no es un correo o si otra cuenta lo tiene con otras mayúsculas (el trigger tumbaría el cambio); `created_by` vacío → NULL.
 - Pendiente: banco de créditos (necesita del equipo del banco cambiar `primary_email` conservando `account_id`).
 - SQL pendiente: ninguno a mano (la migración corre sola al desplegar ANDI en Railway).
+- PR #788 fusionado (5 dic). Commit del CRM `e5154d7` subido.
+
+### ANDI: fallas al editar correo, verificación final (5 dic)
+- Si el cambio en `users` falla y Auth ya traía el correo nuevo de un intento anterior (o de otro admin en curso), ya no se dice "no se modificó nada": no se toca Auth (para no deshacer un cambio ajeno) y el rastro queda `inconsistente` con aviso al operador.
+- Si un COMMIT se aplicó pero se cayó la conexión, se relee la ficha en cualquier edición (antes solo con cambio de correo): nombre/teléfono ya guardados dan `ok` en vez de error.
+- Tests nuevos: alias que falla al insertar (revierte todo y Auth), `lock_timeout`, falla de Auth (no toca users), cuenta sin Auth, sin tabla de alias no hay candados.
+- SQL pendiente: ninguno.
